@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#f8f7f5">
+<title>Gizmo — segunda vida</title>
+<style>
+:root{color-scheme:light;--paper:#f8f7f5;--ink:#242321;--muted:#969492;--aqua:#73eeeb}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050505;font-family:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{display:grid;place-items:center;padding:clamp(8px,2vw,22px)}
+.game{position:relative;width:min(100%,920px);height:min(94dvh,1100px);min-height:420px;background:var(--paper);border-radius:clamp(24px,5vw,48px);overflow:hidden;box-shadow:0 20px 80px #0007;touch-action:manipulation}
+canvas{display:block;width:100%;height:100%;touch-action:manipulation}
+.top{position:absolute;inset:clamp(16px,4vw,34px) clamp(16px,4vw,34px) auto;display:flex;justify-content:flex-end;pointer-events:none}
+button{pointer-events:auto;border:1px solid #e5e3e1;background:#fff;color:#302e2c;border-radius:999px;padding:12px 25px;font:500 clamp(16px,3.5vw,23px) inherit;box-shadow:0 8px 18px #00000012;cursor:pointer}
+button:active{transform:scale(.97)}
+.hint{position:absolute;top:12%;left:10%;right:10%;text-align:center;color:#999795;font-size:clamp(15px,3.6vw,25px);font-weight:500;pointer-events:none}
+.status{position:absolute;bottom:clamp(16px,3vw,28px);left:0;right:0;text-align:center;color:#aaa7a4;font-size:13px;letter-spacing:.04em;pointer-events:none}
+@media(min-width:700px){.game{height:min(90dvh,900px)}}
+</style>
+</head>
+<body>
+<main class="game" aria-label="Juego interactivo: divide la esfera para formar un corazón">
+<canvas id="scene"></canvas>
+<div class="top"><button id="reset" type="button">Reiniciar</button></div>
+<div class="hint" id="hint">¡Toca las bolitas para dividirlas!</div>
+<div class="status" id="status">UNA BOLITA · INFINITAS POSIBILIDADES</div>
+</main>
+<script>
+(()=>{
+const canvas=document.getElementById('scene'),ctx=canvas.getContext('2d');
+const hint=document.getElementById('hint'),status=document.getElementById('status');
+const aqua='#73eeeb';
+let W=0,H=0,dpr=1,balls=[],last=0,complete=false;
+const heart=(x,y)=>{const xx=x*x+y*y-1;return xx*xx*xx-x*x*y*y*y<=0};
+function targets(n){
+ const pts=[],cols=100,rows=100;
+ for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+  const x=(i/(cols-1))*2.5-1.25,y=1.15-(j/(rows-1))*2.3;
+  if(heart(x,y))pts.push({x,y});
+ }
+ // Evenly distribute points through the heart, with a slight organic stagger.
+ const out=[];
+ for(let k=0;k<n;k++){
+  const idx=Math.floor((k+.5)*pts.length/n);
+  const p=pts[Math.min(idx,pts.length-1)];
+  out.push({x:W/2+p.x*Math.min(W*.31,H*.34),y:H*.53-p.y*Math.min(W*.31,H*.34)});
+ }
+ return out;
+}
+function resize(){
+ const r=canvas.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,2);
+ W=r.width;H=r.height;canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ if(!balls.length)reset();else layout(false);
+}
+function layout(animate=true){
+ const spots=targets(balls.length);
+ balls.forEach((b,i)=>{b.tx=spots[i].x;b.ty=spots[i].y;if(!animate){b.x=b.tx;b.y=b.ty}});
+}
+function reset(){
+ complete=false;balls=[{x:W/2,y:H*.53,tx:W/2,ty:H*.53,r:Math.min(58,W*.105),phase:Math.random()*6.28}];
+ hint.textContent='¡Toca las bolitas para dividirlas!';status.textContent='UNA BOLITA · INFINITAS POSIBILIDADES';
+}
+function split(b){
+ if(b.r<4.2)return;
+ const index=balls.indexOf(b);if(index<0)return;
+ const r=b.r*.69,angle=Math.random()*Math.PI*2,dist=Math.max(7,b.r*.32);
+ const kids=[0,1].map(i=>({x:b.x+Math.cos(angle+i*Math.PI)*dist,y:b.y+Math.sin(angle+i*Math.PI)*dist,tx:0,ty:0,r,phase:Math.random()*6.28}));
+ balls.splice(index,1,...kids);layout(true);
+ if(balls.length>=64){complete=true;hint.textContent='¡Lo lograste!';status.textContent='UN CORAZÓN HECHO DE PEQUEÑAS VIDAS';}
+ else {hint.textContent='Sigue dividiendo las bolitas';status.textContent=balls.length+' BOLITAS · '+Math.round((balls.length/64)*100)+'% DEL CORAZÓN';}
+}
+function pointer(e){
+ const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+ for(let i=balls.length-1;i>=0;i--){const b=balls[i];if(Math.hypot(x-b.x,y-b.y)<=Math.max(b.r+8,14)){split(b);return}}
+}
+function draw(t){
+ const dt=Math.min((t-last)/1000||0,.04);last=t;ctx.clearRect(0,0,W,H);
+ balls.forEach(b=>{
+  b.x+=(b.tx-b.x)*Math.min(1,dt*7);b.y+=(b.ty-b.y)*Math.min(1,dt*7);
+  const pulse=1+Math.sin(t*.0018+b.phase)*.018;
+  const rr=b.r*pulse;
+  ctx.save();ctx.shadowColor='#45dcd5';ctx.shadowBlur=Math.min(10,rr*.16);
+  ctx.beginPath();ctx.arc(b.x,b.y,rr,0,Math.PI*2);ctx.fillStyle=aqua;ctx.fill();ctx.shadowBlur=0;
+  ctx.beginPath();ctx.arc(b.x-rr*.27,b.y-rr*.29,rr*.22,0,Math.PI*2);ctx.fillStyle='#ffffff38';ctx.fill();ctx.restore();
+ });
+ requestAnimationFrame(draw);
+}
+canvas.addEventListener('pointerdown',pointer);
+document.getElementById('reset').addEventListener('click',reset);
+new ResizeObserver(resize).observe(canvas);
+resize();requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>
